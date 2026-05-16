@@ -58,7 +58,10 @@ class Mode:
 
 class INA219:
     def __init__(self, i2c_bus=1, addr=0x40):
-        self.bus = smbus.SMBus(i2c_bus);
+        try:
+            self.bus = smbus.SMBus(i2c_bus)
+        except Exception as e:
+            raise RuntimeError(f"Failed to open I2C bus {i2c_bus}: {e}") from e
         self.addr = addr
 
         # Set chip to known config values to start
@@ -164,50 +167,43 @@ class INA219:
         self.write(_REG_CONFIG,self.config)
 
     def getShuntVoltage_mV(self):
-        self.write(_REG_CALIBRATION,self._cal_value)
         value = self.read(_REG_SHUNTVOLTAGE)
         if value > 32767:
-            value -= 65535
+            value -= 65536
         return value * 0.01
 
     def getBusVoltage_V(self):
-        self.write(_REG_CALIBRATION,self._cal_value)
-        self.read(_REG_BUSVOLTAGE)
         return (self.read(_REG_BUSVOLTAGE) >> 3) * 0.004
 
     def getCurrent_mA(self):
         value = self.read(_REG_CURRENT)
         if value > 32767:
-            value -= 65535
+            value -= 65536
         return value * self._current_lsb
 
     def getPower_W(self):
-        self.write(_REG_CALIBRATION,self._cal_value)
         value = self.read(_REG_POWER)
         if value > 32767:
-            value -= 65535
+            value -= 65536
         return value * self._power_lsb
         
-if __name__=='__main__':
-
-    # Create an INA219 instance.
+if __name__ == '__main__':
     ina219 = INA219(addr=0x43)
     while True:
-        bus_voltage = ina219.getBusVoltage_V()             # voltage on V- (load side)
-        shunt_voltage = ina219.getShuntVoltage_mV() / 1000 # voltage between V+ and V- across the shunt
-        current = ina219.getCurrent_mA()                   # current in mA
-        power = ina219.getPower_W()                        # power in W
-        p = (bus_voltage - 3)/1.2*100
-        if(p > 100):p = 100
-        if(p < 0):p = 0
+        try:
+            bus_voltage = ina219.getBusVoltage_V()
+            shunt_voltage = ina219.getShuntVoltage_mV() / 1000
+            current = ina219.getCurrent_mA()
+            power = ina219.getPower_W()
+            # Estimate battery % from voltage: 3.0V = 0%, 4.2V = 100%
+            p = max(0, min(100, (bus_voltage - 3) / 1.2 * 100))
 
-        # INA219 measure bus voltage on the load side. So PSU voltage = bus_voltage + shunt_voltage
-        #print("PSU Voltage:   {:6.3f} V".format(bus_voltage + shunt_voltage))
-        #print("Shunt Voltage: {:9.6f} V".format(shunt_voltage))
-        print("Load Voltage:  {:6.3f} V".format(bus_voltage))
-        print("Current:       {:6.3f} A".format(current/1000))
-        print("Power:         {:6.3f} W".format(power))
-        print("Percent:       {:3.1f}%".format(p))
-        print("")
+            print("Load Voltage:  {:6.3f} V".format(bus_voltage))
+            print("Current:       {:6.3f} A".format(current / 1000))
+            print("Power:         {:6.3f} W".format(power))
+            print("Percent:       {:3.1f}%".format(p))
+            print("")
+        except Exception as e:
+            print(f"Read error: {e}")
 
         time.sleep(2)

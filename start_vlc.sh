@@ -1,51 +1,30 @@
 #!/bin/bash
-#vlc --fullscreen /media/* 
-#!/bin/bash
 
-# Set VLC options
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+IMAGE_PATH="$SCRIPT_DIR/lilith.JPG"
 VLC_OPTS="--fullscreen --loop --random --aout=alsa --alsa-audio-device=default"
 
+is_running() { pgrep -x "$1" > /dev/null; }
 
-# Find all media files in /media/
-MEDIA_FILES=("/media/"*)
-
-# Check if any media files were found
-if [ ${#MEDIA_FILES[@]} -eq 0 ]; then
-  echo "No media files found in /media/"
-  exit 1
-fi
-
-# Start VLC with the options and media files
-vlc $VLC_OPTS "${MEDIA_FILES[@]}"
-
-# Image to display when VLC is not running
-$IMAGE_PATH="/home/ianniemi/lilith.JPG" 
-echo IMAGE_PATH
-
-# Function to check if VLC is running
-is_vlc_running() {
-    pgrep -x vlc > /dev/null
+show_fallback() {
+    is_running fbi || fbi -T 1 -noverbose "$IMAGE_PATH" &
 }
 
-# Start VLC in the background, redirecting output
-vlc $VLC_OPTS "${MEDIA_FILES[@]}" > /dev/null 2>&1 &
+hide_fallback() {
+    pkill fbi 2>/dev/null || true
+}
 
-# Display image while VLC is starting
-fbi -T 1 -noverbose "$IMAGE_PATH" &
-
-# Wait for VLC to start or exit
 while true; do
-    if is_vlc_running; then
-        # VLC is running, kill the image viewer
-        pkill fbi
-        wait  # Wait for VLC to finish
-    else
-        # VLC is not running, display the image (if not already displayed)
-        if ! is_vlc_running && ! pgrep -x fbi > /dev/null; then
-            fbi -T 1 -noverbose "$IMAGE_PATH" &
-        fi
+    # Re-scan each iteration so USB drives inserted after startup are detected
+    mapfile -t MEDIA_FILES < <(find /media/ -maxdepth 2 -type f 2>/dev/null)
+
+    if [ ${#MEDIA_FILES[@]} -eq 0 ]; then
+        show_fallback
+    elif ! is_running vlc; then
+        hide_fallback
+        # Run VLC in the foreground; loop restarts it when it exits
+        vlc $VLC_OPTS "${MEDIA_FILES[@]}" > /dev/null 2>&1
     fi
 
-    # Small delay to avoid excessive CPU usage
     sleep 1
 done

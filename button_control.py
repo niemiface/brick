@@ -1,42 +1,63 @@
-from gpiozero import Button # type: ignore
-from signal import pause
-import vlc # type: ignore
+import signal
+import sys
+import logging
+from gpiozero import Button  # type: ignore
+import vlc  # type: ignore
 
-# Initialize VLC instance
-player = vlc.Instance()
-media_player = player.media_player_new()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger(__name__)
 
-# Button definitions (adjust pin numbers as needed)
-button1 = Button(5, bounce_time=0.1)  # Play/Pause
-button2 = Button(6, bounce_time=0.1)  # Next Track
-button3 = Button(16, bounce_time=0.1) # Previous Track
-button4 = Button(24, bounce_time=0.1) # Stop
+try:
+    instance = vlc.Instance()
+    media_player = instance.media_player_new()
+except Exception as e:
+    log.error("Failed to initialize VLC: %s", e)
+    sys.exit(1)
 
-# Button actions
+try:
+    button1 = Button(5, bounce_time=0.1)   # Play/Pause
+    button2 = Button(6, bounce_time=0.1)   # Next Track
+    button3 = Button(16, bounce_time=0.1)  # Previous Track
+    button4 = Button(24, bounce_time=0.1)  # Stop
+except Exception as e:
+    log.error("Failed to initialize GPIO buttons: %s", e)
+    sys.exit(1)
+
+
 def button1_pressed():
-    """Toggles play/pause on the VLC media player."""
     if media_player.is_playing():
         media_player.pause()
     else:
         media_player.play()
 
 def button2_pressed():
-    """Skips to the next track in the VLC playlist."""
     media_player.next()
 
 def button3_pressed():
-    """Goes to the previous track in the VLC playlist."""
     media_player.previous()
 
 def button4_pressed():
-    """Stops playback on the VLC media player."""
     media_player.stop()
 
-# Assign actions to button presses
+
 button1.when_pressed = button1_pressed
 button2.when_pressed = button2_pressed
 button3.when_pressed = button3_pressed
 button4.when_pressed = button4_pressed
 
-# Keep the script running
-pause()
+
+def shutdown(signum, frame):
+    log.info("Shutting down")
+    media_player.stop()
+    media_player.release()
+    instance.release()
+    for btn in (button1, button2, button3, button4):
+        btn.close()
+    sys.exit(0)
+
+
+signal.signal(signal.SIGINT, shutdown)
+signal.signal(signal.SIGTERM, shutdown)
+
+log.info("Button controller running")
+signal.pause()
